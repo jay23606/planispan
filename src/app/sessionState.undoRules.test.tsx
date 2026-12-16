@@ -196,12 +196,12 @@ describe("errors and an empty history", () => {
     load();
     rename("edited");
     act(() => session.setMeasurementVisibility(1, "missing", false));
-    expect(app.state.error).not.toBeNull();
+    expect(app.state.error).toBe("The selected measurement is no longer available.");
     act(() => session.undo());
     expect(app.state.error).toBeNull();
 
     act(() => session.setMeasurementVisibility(1, "missing", false));
-    expect(app.state.error).not.toBeNull();
+    expect(app.state.error).toBe("The selected measurement is no longer available.");
     act(() => session.redo());
     expect(app.state.error).toBeNull();
   });
@@ -215,7 +215,7 @@ describe("errors and an empty history", () => {
     const before = session.session;
     act(() => session.setMeasurementVisibility(1, "missing", false));
     const error = app.state.error;
-    expect(error).not.toBeNull();
+    expect(error).toBe("The selected measurement is no longer available.");
     act(() => session.undo());
     act(() => session.redo());
     expect(session.session).toBe(before);
@@ -456,6 +456,34 @@ describe("what add, paste, update and apply-template report", () => {
       true,
     );
     expect(session.session!.pages[1]!.measurements[0]!.points).toEqual(moved);
+  });
+
+  it("reports an invalid cutout even when the outside vertices already match", () => {
+    const base = baseSession();
+    const points = [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 0, y: 20 },
+    ];
+    base.pages[1]!.measurements = [
+      { ...line("a"), type: "polygon", calibrationId: "scale-1", points },
+    ];
+    load(base);
+    expect(
+      run(() =>
+        session.updateMeasurement({
+          pageNumber: 1,
+          id: "a",
+          points,
+          cutouts: [{ type: "polygon", points }],
+        }),
+      ),
+    ).toBe(false);
+    expect(app.state.error).toBe(
+      "Cutouts must stay inside the area without crossing its edges or other cutouts.",
+    );
+    expect(session.session).toBe(base);
+    expect(session.canUndo).toBe(false);
   });
 
   it("apply-template, rates and bulk edits are false without a project", () => {
