@@ -70,6 +70,12 @@ function unchanged(action: SessionAction, error: string | null) {
   const result = sessionReducer(state, deepFreeze(action));
   expect(result.session, action.type).toBe(state.session);
   expect(result.error, action.type).toBe(error);
+  if (error === null) {
+    expect(result, action.type).toBe(state);
+    const recovered = sessionReducer({ ...state, error: "stale" }, action);
+    expect(recovered.session, action.type).toBe(state.session);
+    expect(recovered.error, action.type).toBeNull();
+  }
 }
 
 const invalidPaths: [MeasurementType, string, Point[]][] = [
@@ -190,6 +196,33 @@ describe("stale targets and invalid input", () => {
     );
     // Deletion is idempotent.
     unchanged({ type: "DELETE_MEASUREMENT", ...target }, null);
+  });
+
+  it.each([
+    { x: NaN, y: 0 },
+    { x: NaN, y: 3 },
+    { x: 4, y: Infinity },
+    { x: 0, y: -Infinity },
+  ])("rejects a non-finite label offset ($x, $y), including a falsey NaN", (offset) =>
+    unchanged(
+      { type: "SET_MEASUREMENT_LABEL_OFFSET", pageNumber: 1, id: "line", offset },
+      "Label offsets must have finite coordinates.",
+    ),
+  );
+
+  it("copies a label offset and keeps the result for an equivalent move", () => {
+    const offset = { x: 3, y: 7 };
+    const command = {
+      type: "SET_MEASUREMENT_LABEL_OFFSET" as const,
+      pageNumber: 1,
+      id: "line",
+      offset,
+    };
+    const moved = sessionReducer(state, command);
+    expect(moved.error).toBeNull();
+    offset.x = NaN;
+    expect(moved.session!.pages[1]!.measurements[0]!.labelOffset).toEqual({ x: 3, y: 7 });
+    expect(sessionReducer(moved, { ...command, offset: { x: 3, y: 7 } })).toBe(moved);
   });
 
   it("does not add an undo step for unchanged points, note or label offset", () => {

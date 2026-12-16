@@ -81,6 +81,7 @@ function expectRejected(actions: SessionAction[], error: string) {
 
 function expectNoOp(action: SessionAction) {
   const state = frozenState();
+  expect(sessionReducer(state, action)).toBe(state);
   const result = sessionReducer({ ...state, error: "stale" }, action);
   expect(result.session).toBe(state.session);
   expect(result.error).toBeNull();
@@ -283,6 +284,16 @@ describe("session scale commands", () => {
   });
 
   it("does not add an edit for an unchanged scale, name or binding", () => {
+    expectNoOp({
+      type: "UPDATE_CALIBRATION_REFERENCE_POINTS",
+      pageNumber: 1,
+      calibrationId: "scale-1",
+      reference: "uniform",
+      points: [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ],
+    });
     expectNoOp({ type: "SET_ACTIVE_CALIBRATION", pageNumber: 1, calibrationId: "scale-1" });
     expectNoOp({
       type: "RENAME_CALIBRATION",

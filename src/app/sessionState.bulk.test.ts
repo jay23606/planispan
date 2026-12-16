@@ -124,7 +124,7 @@ describe("bulk measurement edits", () => {
     const result = bulk(state, { type: "delete" }, ["line-1", "missing"]);
     expect(result.error).toBe("One or more selected measurements are no longer available.");
     expect(result.session).toBe(state.session);
-    expect(bulk(state, { type: "delete" }, []).session).toBe(state.session);
+    expect(bulk(state, { type: "delete" }, [])).toBe(state);
   });
 });
 
@@ -148,9 +148,7 @@ describe("atomic measurement geometry batches", () => {
     const rows = result.session!.pages[1]!.measurements;
     expect(rows[0]).toBe(first);
     expect(rows[1]).toEqual({ ...second, points: commands[1]!.points });
-    expect(sessionReducer(result, { type: "UPDATE_MEASUREMENTS", commands }).session).toBe(
-      result.session,
-    );
+    expect(sessionReducer(result, { type: "UPDATE_MEASUREMENTS", commands })).toBe(result);
     commands[1]!.points[0]!.x = -1;
     expect(rows[1]!.points[0]!.x).toBe(99);
   });
