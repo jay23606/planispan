@@ -266,6 +266,119 @@ afterEach(() => {
 });
 
 describe("ScalesWorkspace", () => {
+  it("checks the chosen non-active scale without expanding, copying or changing it", () => {
+    renderScales(createProps());
+    expect(container!.querySelector('[aria-label^="Check scale "]')).toBeNull();
+    const onCheckScale = vi.fn();
+    const props = createProps({ onCheckScale });
+    renderScales(props);
+    act(() => buttonByLabel("Check scale Survey correction").click());
+    expect(onCheckScale).toHaveBeenCalledExactlyOnceWith(xy);
+    expect(scaleToggle("Survey correction").getAttribute("aria-expanded")).toBe("false");
+    expect(props.onCopyScale).not.toHaveBeenCalled();
+    expect(props.onRecalibrate).not.toHaveBeenCalled();
+  });
+
+  it("explains disabled Check and Copy actions and keeps precision restrictions specific to Check", () => {
+    const onCheckScale = vi.fn();
+    const props = createProps({ onCheckScale, actionsDisabled: true });
+    const blocked = (action: string, reason: string) => {
+      const button = buttonByLabel(action);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe(
+        reason,
+      );
+      act(() => button.click());
+    };
+    renderScales(props);
+    blocked("Check scale Ground floor", "Finish or cancel the current scale workflow first.");
+    blocked("Copy scale Ground floor", "Finish or cancel the current scale workflow first.");
+    expect(onCheckScale).not.toHaveBeenCalled();
+    expect(props.onCopyScale).not.toHaveBeenCalled();
+    renderScalesWithUnavailablePrecision({ ...props, actionsDisabled: false }, "Widen the viewer.");
+    blocked("Check scale Ground floor", "Widen the viewer.");
+    act(() => buttonByLabel("Copy scale Ground floor").click());
+    expect(onCheckScale).not.toHaveBeenCalled();
+    expect(props.onCopyScale).toHaveBeenCalledExactlyOnceWith(uniform);
+  });
+
+  it("keeps same-name scales independent by id, including after an inline rename", () => {
+    const onCheckScale = vi.fn();
+    const props = createProps({ onCheckScale });
+    renderScales(props);
+    act(() => scaleToggle("Survey correction").click());
+    chooseEditScaleAction("Survey correction", "Rename");
+    const input = scaleNameInput();
+    setInputValue(input, " Ground floor ");
+    act(() => buttonWithin(input.closest("form")!, "Save").click());
+    expect(props.onRenameScale).toHaveBeenCalledExactlyOnceWith("xy", "Ground floor");
+    const renamed = { ...xy, name: uniform.name };
+    renderScales({ ...props, page: { ...page, calibrations: [uniform, renamed] } });
+    const checks = container!.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Check scale Ground floor"]',
+    );
+    expect(checks).toHaveLength(2);
+    act(() => checks[1]!.click());
+    expect(onCheckScale).toHaveBeenCalledExactlyOnceWith(renamed);
+    expect(onCheckScale.mock.calls[0]![0].id).toBe("xy");
+  });
+
+  it("counts hidden measurements but not other scales in the plural deletion reason", () => {
+    const onDeleteScale = vi.fn();
+    renderScales(
+      createProps({
+        onDeleteScale,
+        page: {
+          ...page,
+          measurements: [
+            historicalMeasurement,
+            { ...historicalMeasurement, id: "second", visible: false },
+            { ...historicalMeasurement, id: "other", calibrationId: "xy" },
+          ],
+        },
+      }),
+    );
+    act(() => scaleToggle("Ground floor").click());
+    const item = editScaleMenuItem("Ground floor", "Delete");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.textContent).toContain(
+      "2 measurements use this scale. Move them to another scale or delete them first.",
+    );
+    act(() => item.click());
+    expect(onDeleteScale).not.toHaveBeenCalled();
+  });
+
+  it.each(["mm", "cm"] as const)(
+    "uses compact metric reference labels on both sides of one metre in %s mode",
+    (displayUnit) => {
+      const metric = {
+        ...xy,
+        xReference: { ...xy.xReference, referenceDistanceMm: 999.5 },
+        yReference: { ...xy.yReference, referenceDistanceMm: 1000 },
+      };
+      renderScales(
+        createProps({ displayUnit, page: { ...page, calibrations: [uniform, metric] } }),
+      );
+      const toggle = scaleToggle("Survey correction");
+      act(() => toggle.click());
+      const details = scaleDetails(toggle);
+      expect(details.textContent).toContain("X reference: 999.50 mm");
+      expect(details.textContent).toContain("Y reference: 1.00 m");
+    },
+  );
+
+  it("prefills Set ratio from the full imperfect scale, not its two-decimal display", () => {
+    renderScales(createProps());
+    const toggle = scaleToggle("Ground floor");
+    act(() => toggle.click());
+    expect(scaleDetails(toggle).textContent).toContain("1:283.46");
+    chooseEditScaleAction("Ground floor", "Set ratio");
+    // 100 mm per point / (25.4 mm per 72 points).
+    expect(document.querySelector<HTMLInputElement>("#custom-ratio-uniform")!.value).toBe(
+      "283.464566929134",
+    );
+  });
+
   it("copies a scale directly from its collapsed page row", () => {
     const props = createProps();
     renderScales(props);
@@ -885,7 +998,8 @@ describe("ScalesWorkspace", () => {
   });
 
   it("routes every scale spatial entry through the shared recoverable-authoring handoff", () => {
-    const props = createProps();
+    const onCheckScale = vi.fn();
+    const props = createProps({ onCheckScale });
     const pending: Array<() => void> = [];
     const request = vi.fn((start: () => void) => {
       pending.push(start);
@@ -919,13 +1033,16 @@ describe("ScalesWorkspace", () => {
     chooseEditScaleAction("Survey correction", "Edit X reference points");
     chooseEditScaleAction("Survey correction", "Edit Y reference points");
 
-    expect(request).toHaveBeenCalledTimes(6);
+    act(() => buttonByLabel("Check scale Survey correction").click());
+    expect(request).toHaveBeenCalledTimes(7);
+    expect(onCheckScale).not.toHaveBeenCalled();
     expect(props.onAddPresetScale).toHaveBeenCalledTimes(1);
     expect(props.onAddScale).not.toHaveBeenCalled();
     expect(props.onRecalibrate).not.toHaveBeenCalled();
     expect(props.onEditReference).not.toHaveBeenCalled();
 
     pending.forEach((start) => start());
+    expect(onCheckScale).toHaveBeenCalledExactlyOnceWith(xy);
     expect(props.onAddScale).toHaveBeenNthCalledWith(1, "uniform");
     expect(props.onAddScale).toHaveBeenNthCalledWith(2, "xy");
     expect(props.onRecalibrate).toHaveBeenCalledWith("uniform");

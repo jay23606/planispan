@@ -16,9 +16,6 @@ import { chooseSelectOption } from "../components/ui/selectTestUtils";
 import { act } from "react";
 import { describe, expect, it } from "vitest";
 import type { CurrentSession } from "../types/domain";
-import { formatLinearValue } from "../utils/format";
-import { toMillimetres } from "../utils/units";
-import type { LinearUnit } from "../types/domain";
 
 describe("App scale check", () => {
   async function startCheck(initial: CurrentSession) {
@@ -53,9 +50,24 @@ describe("App scale check", () => {
       submitDistance("1");
       expect(lifecycleHarness.measurementRenders).toHaveBeenCalledTimes(renders);
       const status = document.querySelector('[role="status"][aria-live="polite"]');
-      expect(status?.textContent).toContain("Measured distance:");
-      expect(status?.textContent).toContain("Real distance: 1.00 m");
-      expect(status?.textContent).toContain("Difference (measured − real):");
+      // The marked span is (10, 20) PDF points at 1:50 or X 1:70, Y 1:30.
+      // One point on paper is 25.4 / 72 mm. Compare with a known metre.
+      const [measured, difference, percentage] =
+        scale.mode === "uniform"
+          ? ["0.39 m", "−0.61 m", "−60.56%"]
+          : ["0.33 m", "−0.67 m", "−67.48%"];
+      const values = document.querySelectorAll(
+        `[role="group"][aria-label="Scale check: ${scale.name}"] dd`,
+      );
+      expect(Array.from(values, (item) => item.textContent)).toEqual([
+        measured,
+        "1.00 m",
+        difference,
+        percentage,
+      ]);
+      expect(status?.textContent).toBe(
+        `Measured distance: ${measured}. Real distance: 1.00 m. Difference (measured − real): ${difference}. Percentage difference (relative to real): ${percentage}`,
+      );
       expect(status?.getAttribute("aria-atomic")).toBe("true");
       expect(
         document.querySelector('[data-layout-slot="scale-check-interaction-shield"]'),
@@ -77,7 +89,9 @@ describe("App scale check", () => {
   it.each(["mm", "cm", "m", "in", "ft", "ft-in"])(
     "uses the calibration parser for %s input",
     async (unit) => {
-      await startCheck(buildSession(uniformScale()));
+      const initial = buildSession(uniformScale());
+      initial.settings.displayUnit = "mm";
+      await startCheck(initial);
       expect(
         document.querySelector('[data-layout-slot="scale-check-interaction-shield"]'),
       ).toBeNull();
@@ -109,10 +123,15 @@ describe("App scale check", () => {
             .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
         );
       } else submitDistance("1.5");
-      const real = formatLinearValue(
-        unit === "ft-in" ? 457.2 : toMillimetres(1.5, unit as LinearUnit),
-        "m",
-      );
+      // Literal conversions for 1.5 of the selected unit (1 ft 6 in for structured input).
+      const real = {
+        mm: "1.50 mm",
+        cm: "15.00 mm",
+        m: "1500.00 mm",
+        in: "38.10 mm",
+        ft: "457.20 mm",
+        "ft-in": "457.20 mm",
+      }[unit as string]!;
       expect(document.querySelector('[role="status"][aria-live="polite"]')?.textContent).toContain(
         `Real distance: ${real}`,
       );
